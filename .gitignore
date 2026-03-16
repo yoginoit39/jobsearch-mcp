@@ -1,0 +1,6 @@
+venv/
+*.db
+*.xlsx
+__pycache__/
+*.pyc
+.env
