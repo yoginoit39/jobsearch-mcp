@@ -40,18 +40,20 @@ def _coerce(val):
 def insert_data(conn: sqlite3.Connection, df: pd.DataFrame) -> None:
     """Insert H-1B rows from df into the lca_applications table."""
     h1b = df[df["VISA_CLASS"].str.strip().str.upper() == "H-1B"].copy()
-    rows = [
-        (
-            row["EMPLOYER_NAME"],
+    rows = []
+    for _, row in h1b.iterrows():
+        employer = _coerce(row["EMPLOYER_NAME"])
+        if employer is None:
+            continue  # skip rows with blank employer name (would violate NOT NULL)
+        rows.append((
+            employer,
             _coerce(row["JOB_TITLE"]),
             _coerce(row["WORKSITE_CITY"]),
             _coerce(row["WORKSITE_STATE"]),
             _coerce(row["CASE_STATUS"]),
             _coerce(row["WAGE_RATE_OF_PAY_FROM"]),
             _coerce(row["WAGE_UNIT_OF_PAY"]),
-        )
-        for _, row in h1b.iterrows()
-    ]
+        ))
     conn.executemany(
         "INSERT INTO lca_applications "
         "(employer_name, job_title, worksite_city, worksite_state, case_status, wage, wage_unit) "

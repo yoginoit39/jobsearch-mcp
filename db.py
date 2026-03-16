@@ -24,7 +24,6 @@ def init_db(conn: sqlite3.Connection) -> None:
 
 def query_lookup_company(conn: sqlite3.Connection, company_name: str) -> dict:
     """Check if a company sponsors H1Bs. Returns single match, candidates list, or no-match."""
-    conn.row_factory = sqlite3.Row
     rows = conn.execute(
         """
         SELECT employer_name,
@@ -163,8 +162,6 @@ def query_search_sponsors(
         params.append(f"%{city}%")
 
     where = "WHERE " + " AND ".join(conditions)
-
-    conn.row_factory = sqlite3.Row
 
     # Total distinct companies matching filters (for total_count)
     count_sql = f"""
