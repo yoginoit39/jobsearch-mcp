@@ -63,3 +63,69 @@ def query_lookup_company(conn: sqlite3.Connection, company_name: str) -> dict:
         "denied": denied,
         "withdrawn": withdrawn,
     }
+
+
+def query_company_stats(conn: sqlite3.Connection, company_name: str) -> dict:
+    """Return detailed H1B stats for a company. Uses same multi/no-match logic as lookup_company."""
+    lookup = query_lookup_company(conn, company_name)
+    if lookup.get("sponsors") is not True:
+        return lookup
+
+    exact_name = lookup["company"]
+
+    # Top 5 roles by count
+    role_rows = conn.execute(
+        """
+        SELECT job_title, COUNT(*) AS cnt
+        FROM lca_applications
+        WHERE employer_name = ?
+        GROUP BY job_title
+        ORDER BY cnt DESC
+        LIMIT 5
+        """,
+        (exact_name,),
+    ).fetchall()
+    top_roles = [row["job_title"] for row in role_rows if row["job_title"]]
+
+    # Average annual wage (Year unit only)
+    avg_row = conn.execute(
+        """
+        SELECT AVG(wage) AS avg_wage
+        FROM lca_applications
+        WHERE employer_name = ? AND lower(wage_unit) = 'year' AND wage IS NOT NULL
+        """,
+        (exact_name,),
+    ).fetchone()
+    avg_wage = avg_row["avg_wage"]
+    avg_annual_wage = f"${avg_wage:,.0f}" if avg_wage is not None else None
+
+    # States (sorted alphabetically)
+    state_rows = conn.execute(
+        """
+        SELECT DISTINCT worksite_state
+        FROM lca_applications
+        WHERE employer_name = ? AND worksite_state IS NOT NULL
+        ORDER BY worksite_state
+        """,
+        (exact_name,),
+    ).fetchall()
+    states = [row["worksite_state"] for row in state_rows]
+
+    # approval_rate = certified / (certified + denied); excludes withdrawn
+    certified = lookup["certified"]
+    denied = lookup["denied"]
+    denom = certified + denied
+    approval_rate = f"{(certified / denom * 100):.1f}%" if denom > 0 else "N/A"
+
+    return {
+        "company": exact_name,
+        "total_applications": lookup["total_applications"],
+        "approval_rate": approval_rate,
+        "top_roles": top_roles,
+        "avg_annual_wage": avg_annual_wage,
+        "avg_wage_note": "Annual wages only; hourly-rate records excluded.",
+        "states_present": states,
+        "certified": certified,
+        "denied": denied,
+        "withdrawn": lookup["withdrawn"],
+    }

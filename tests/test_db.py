@@ -91,3 +91,65 @@ def test_lookup_company_no_match(conn_with_data):
     result = db.query_lookup_company(conn_with_data, "NonExistentCorp XYZ")
     assert result["sponsors"] is False
     assert "message" in result
+
+
+def test_get_company_stats_approval_rate(conn_with_data):
+    # Google LLC: 2 certified, 1 denied, 0 withdrawn
+    # approval_rate = 2 / (2 + 1) = 66.7%
+    result = db.query_company_stats(conn_with_data, "Google LLC")
+    assert result["approval_rate"] == "66.7%"
+    assert result["certified"] == 2
+    assert result["denied"] == 1
+    assert result["withdrawn"] == 0
+
+
+def test_get_company_stats_top_roles(conn_with_data):
+    result = db.query_company_stats(conn_with_data, "Google LLC")
+    assert "Software Engineer" in result["top_roles"]
+    assert len(result["top_roles"]) <= 5
+
+
+def test_get_company_stats_avg_annual_wage(conn_with_data):
+    result = db.query_company_stats(conn_with_data, "Google LLC")
+    assert result["avg_annual_wage"] is not None
+    amazon_result = db.query_company_stats(conn_with_data, "Amazon.com Services LLC")
+    assert amazon_result["avg_annual_wage"] is not None
+
+
+def test_get_company_stats_avg_annual_wage_null_when_hourly_only(conn):
+    """avg_annual_wage must be None when company has only hourly-rate records."""
+    db.init_db(conn)
+    conn.execute(
+        "INSERT INTO lca_applications "
+        "(employer_name, job_title, worksite_state, case_status, wage, wage_unit) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("Hourly Corp", "Contractor", "TX", "Certified", 45.0, "Hour"),
+    )
+    conn.commit()
+    result = db.query_company_stats(conn, "Hourly Corp")
+    assert result["avg_annual_wage"] is None, "Should be None when no Year-unit records exist"
+
+
+def test_get_company_stats_includes_avg_wage_note(conn_with_data):
+    result = db.query_company_stats(conn_with_data, "Google LLC")
+    assert "avg_wage_note" in result
+    assert "Annual wages only" in result["avg_wage_note"]
+
+
+def test_get_company_stats_states(conn_with_data):
+    result = db.query_company_stats(conn_with_data, "Google LLC")
+    assert "CA" in result["states_present"]
+    assert "WA" in result["states_present"]
+    assert "NY" in result["states_present"]
+    assert result["states_present"] == sorted(result["states_present"])
+
+
+def test_get_company_stats_no_match(conn_with_data):
+    result = db.query_company_stats(conn_with_data, "NonExistentCorp XYZ")
+    assert result["sponsors"] is False
+
+
+def test_get_company_stats_multiple_matches(conn_with_data):
+    result = db.query_company_stats(conn_with_data, "Google")
+    assert result["sponsors"] is None
+    assert "candidates" in result
