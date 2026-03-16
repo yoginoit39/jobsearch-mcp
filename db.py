@@ -129,3 +129,81 @@ def query_company_stats(conn: sqlite3.Connection, company_name: str) -> dict:
         "denied": denied,
         "withdrawn": lookup["withdrawn"],
     }
+
+
+def query_search_sponsors(
+    conn: sqlite3.Connection,
+    job_title: str | None = None,
+    state: str | None = None,
+    city: str | None = None,
+    limit: int = 10,
+) -> dict:
+    """Find H1B-sponsoring companies filtered by job title, state, and/or city."""
+    if not any([job_title, state, city]):
+        return {"error": "Please provide at least one filter: job_title, state, or city."}
+
+    # Clamp limit
+    if limit <= 0:
+        limit = 10
+    limit = min(limit, 50)
+
+    filters_applied = {"job_title": job_title, "state": state, "city": city}
+
+    # Build WHERE clause dynamically
+    conditions = []
+    params: list = []
+    if job_title:
+        conditions.append("lower(job_title) LIKE lower(?)")
+        params.append(f"%{job_title}%")
+    if state:
+        conditions.append("upper(worksite_state) = upper(?)")
+        params.append(state)
+    if city:
+        conditions.append("lower(worksite_city) LIKE lower(?)")
+        params.append(f"%{city}%")
+
+    where = "WHERE " + " AND ".join(conditions)
+
+    conn.row_factory = sqlite3.Row
+
+    # Total distinct companies matching filters (for total_count)
+    count_sql = f"""
+        SELECT COUNT(DISTINCT employer_name) AS total_count
+        FROM lca_applications
+        {where}
+    """
+    total_count = conn.execute(count_sql, params).fetchone()["total_count"]
+
+    # Paginated results with per-company aggregates
+    results_sql = f"""
+        SELECT employer_name,
+               COUNT(*) AS applications,
+               SUM(CASE WHEN case_status = 'Certified' THEN 1 ELSE 0 END) AS certified,
+               SUM(CASE WHEN case_status = 'Denied'    THEN 1 ELSE 0 END) AS denied
+        FROM lca_applications
+        {where}
+        GROUP BY employer_name
+        ORDER BY applications DESC
+        LIMIT ?
+    """
+    rows = conn.execute(results_sql, params + [limit]).fetchall()
+
+    results = []
+    for row in rows:
+        certified = row["certified"]
+        denied = row["denied"]
+        denom = certified + denied
+        # approval_rate is filter-scoped (records matching the applied filters only)
+        approval_rate = f"{(certified / denom * 100):.1f}%" if denom > 0 else "N/A"
+        results.append({
+            "company": row["employer_name"],
+            "applications": row["applications"],
+            "approval_rate": approval_rate,
+        })
+
+    return {
+        "filters_applied": filters_applied,
+        "total_count": total_count,
+        "returned_count": len(results),
+        "results": results,
+    }

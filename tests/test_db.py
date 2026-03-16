@@ -153,3 +153,44 @@ def test_get_company_stats_multiple_matches(conn_with_data):
     result = db.query_company_stats(conn_with_data, "Google")
     assert result["sponsors"] is None
     assert "candidates" in result
+
+
+def test_search_sponsors_by_state(conn_with_data):
+    result = db.query_search_sponsors(conn_with_data, state="WA")
+    companies = [r["company"] for r in result["results"]]
+    assert "Google LLC" in companies
+    assert "Amazon.com Services LLC" in companies
+    assert result["filters_applied"]["state"] == "WA"
+    assert result["total_count"] >= 2
+    assert result["returned_count"] == len(result["results"])
+
+
+def test_search_sponsors_by_job_title(conn_with_data):
+    result = db.query_search_sponsors(conn_with_data, job_title="Engineer")
+    companies = [r["company"] for r in result["results"]]
+    assert len(companies) > 0
+    for r in result["results"]:
+        assert "company" in r
+        assert "applications" in r
+        assert "approval_rate" in r
+
+
+def test_search_sponsors_no_filters_returns_error(conn_with_data):
+    result = db.query_search_sponsors(conn_with_data)
+    assert "error" in result
+
+
+def test_search_sponsors_limit_capped_at_50(conn_with_data):
+    result = db.query_search_sponsors(conn_with_data, state="WA", limit=200)
+    assert result["returned_count"] <= 50
+
+
+def test_search_sponsors_limit_zero_defaults_to_10(conn_with_data):
+    result = db.query_search_sponsors(conn_with_data, state="WA", limit=0)
+    assert result["returned_count"] <= 10
+
+
+def test_search_sponsors_results_sorted_by_applications(conn_with_data):
+    result = db.query_search_sponsors(conn_with_data, state="WA")
+    apps = [r["applications"] for r in result["results"]]
+    assert apps == sorted(apps, reverse=True)
